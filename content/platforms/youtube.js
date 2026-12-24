@@ -120,59 +120,52 @@ class YouTubeShortsAdapter {
     if (now - this.lastScrollTime < 700) return; // Prevent spamming
     this.lastScrollTime = now;
 
-    // 1. Try YouTube Shorts native down/next navigation button
+    // 1. Try YouTube Shorts native down/next navigation button (don't use ReelUtils.isInViewport:
+    // the button is <50px, so it used to fall through and trigger multiple scroll methods at once).
     const selectors = [
       '#navigation-button-down ytd-button-renderer button',
       '#navigation-button-down button',
       'ytd-shorts #navigation-button-down button',
       'ytd-shorts-player-controls #navigation-button-down button',
       'button[aria-label="Next video"]',
-      'button[aria-label*="Next" i]',
       'button[aria-label*="next short" i]'
     ];
 
     for (const sel of selectors) {
       const btn = document.querySelector(sel);
-      if (btn && typeof btn.click === 'function' && ReelUtils.isInViewport(btn)) {
-        btn.click();
-        return;
-      }
+      if (!btn || typeof btn.click !== 'function') continue;
+      const rect = btn.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) continue;
+      const style = window.getComputedStyle(btn);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+      btn.click();
+      return;
     }
 
-    // 2. Try native shortcut: YouTube Shorts listens for 'j' (next item) and 'ArrowDown' / 'PageDown'
-    const target = document.activeElement || document.body;
-    ['j', 'ArrowDown', 'PageDown'].forEach(key => {
-      const keyCode = key === 'ArrowDown' ? 40 : key === 'PageDown' ? 34 : 74;
-      ['keydown', 'keyup'].forEach(type => {
-        const ev = new KeyboardEvent(type, {
-          key: key,
-          code: key === 'j' ? 'KeyJ' : key,
-          keyCode: keyCode,
-          which: keyCode,
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          view: window
-        });
-        target.dispatchEvent(ev);
-        document.dispatchEvent(ev);
-        window.dispatchEvent(ev);
-      });
-    });
-
-    // 3. Programmatic container scroll fallback
+    // 2. Fallback: one ArrowDown event (bubbles: true), or container scroll if no shorts element.
+    // Don't fire j + ArrowDown + PageDown + scrollBy together — that double-scrolls.
     const shortsContainer = document.querySelector('#shorts-container, ytd-shorts, #page-manager ytd-shorts');
     if (shortsContainer && shortsContainer.scrollHeight > shortsContainer.clientHeight) {
       shortsContainer.scrollBy({
         top: window.innerHeight * 0.95,
         behavior: 'smooth'
       });
-    } else {
-      window.scrollBy({
-        top: window.innerHeight * 0.95,
-        behavior: 'smooth'
-      });
+      return;
     }
+
+    const target = document.activeElement || document.body;
+    ['keydown', 'keyup'].forEach(type => {
+      target.dispatchEvent(new KeyboardEvent(type, {
+        key: 'ArrowDown',
+        code: 'ArrowDown',
+        keyCode: 40,
+        which: 40,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: window
+      }));
+    });
   }
 }
 
