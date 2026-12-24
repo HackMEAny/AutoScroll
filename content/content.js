@@ -244,8 +244,37 @@
       }
     }
 
+    sendMessage(message) {
+      if (!chrome?.runtime?.id) {
+        this.stopTimers();
+        return;
+      }
+      try {
+        const res = chrome.runtime.sendMessage(message);
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch (e) {
+        // Extension was reloaded/uninstalled while this tab stayed open.
+        if (!chrome?.runtime?.id) this.stopTimers();
+      }
+    }
+
+    stopTimers() {
+      if (this.monitorTimer) {
+        clearInterval(this.monitorTimer);
+        this.monitorTimer = null;
+      }
+      if (this.heartbeatTimer) {
+        clearInterval(this.heartbeatTimer);
+        this.heartbeatTimer = null;
+      }
+      if (this.scrollTimer) {
+        clearTimeout(this.scrollTimer);
+        this.scrollTimer = null;
+      }
+    }
+
     startMonitoring() {
-      setInterval(() => {
+      this.monitorTimer = setInterval(() => {
         this.checkCurrentReel();
       }, 350);
     }
@@ -339,7 +368,7 @@
       this.showToast('Skipping Sponsored Ad');
 
       // Send stat
-      chrome.runtime.sendMessage({
+      this.sendMessage({
         type: 'LOG_AD_SKIPPED',
         platform: this.adapter.platformId
       });
@@ -425,7 +454,7 @@
 
     startTimeTracker() {
       // Periodic tracker: check active viewing every 1 second
-      setInterval(() => {
+      this.heartbeatTimer = setInterval(() => {
         const isTabActive = !document.hidden;
         const video = this.currentVideo;
         const isPlaying = video && !video.paused && !video.ended && ReelUtils.isInViewport(video);
@@ -439,7 +468,7 @@
             this.hasCountedCurrentReel = true;
             this.sessionStats.reelsWatched++;
 
-            chrome.runtime.sendMessage({
+            this.sendMessage({
               type: 'LOG_REEL',
               platform: this.adapter.platformId,
               reelId: this.currentVideoId
@@ -448,7 +477,7 @@
 
           // Send heartbeat every 3 seconds to background
           if (this.activeWatchSeconds % 3 === 0) {
-            chrome.runtime.sendMessage({
+            this.sendMessage({
               type: 'LOG_TIME',
               platform: this.adapter.platformId,
               seconds: 3

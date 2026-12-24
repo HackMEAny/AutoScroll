@@ -53,7 +53,12 @@ class FacebookReelsAdapter {
     if (match && match[1]) {
       return match[1];
     }
-    return video?.src || video?.currentSrc || 'fb_' + Date.now();
+    if (!video) return 'fb_' + Date.now();
+    // Cache fallback id on the element; changing it every tick cancels scrollTimer.
+    if (video._rf_id) return video._rf_id;
+    const src = (video.currentSrc || video.src || '').split('?')[0];
+    video._rf_id = src || 'fb_' + Math.random().toString(36).substring(2, 9);
+    return video._rf_id;
   }
 
   isCurrentReelAd() {
@@ -82,19 +87,54 @@ class FacebookReelsAdapter {
     if (now - this.lastScrollTime < 700) return;
     this.lastScrollTime = now;
 
-    // 1. Try FB Next Reel navigation button
-    const nextBtn = document.querySelector(
-      '[aria-label="Next Reel"], [aria-label="Next video"], [aria-label*="Next" i], [aria-label*="down" i]'
-    );
-    if (nextBtn && ReelUtils.isInViewport(nextBtn) && typeof nextBtn.click === 'function') {
-      nextBtn.click();
+    // 1. Click FB's next reel/card button (don't use ReelUtils.isInViewport: FB buttons are <50px,
+    // and avoid loose "down"/"next" matches that hit Download/menu controls).
+    const nextLabel = /^(next\s+(reel|video|card|item)|go\s+to\s+next(\s+(reel|video|card|item))?|scroll\s+down)$/i;
+    const buttons = document.querySelectorAll('button, div[role="button"], span[role="button"]');
+    for (const btn of buttons) {
+      if (btn.closest('[role="menu"], header')) continue;
+      const aria = (btn.getAttribute('aria-label') || '').trim();
+      if (!nextLabel.test(aria)) continue;
+      const rect = btn.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) continue;
+      const style = window.getComputedStyle(btn);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') continue;
+      btn.click();
       return;
     }
 
-    // 2. Try ArrowDown keyboard shortcut
+    // 2. Focus reel and send ArrowDown shortcut
+    const video = this.getVideoElement();
+    const container = this.getCurrentReelContainer();
+    try {
+      (video || container || document.body).focus({ preventScroll: true });
+    } catch (e) {}
     ReelUtils.triggerNextKey();
 
-    // 3. Fallback: Scroll window
+    // 3. Wheel event for virtualized/scroll-snap Reels feeds
+    const wheelTarget = video || container || document.body;
+    wheelTarget.dispatchEvent(new WheelEvent('wheel', {
+      deltaY: window.innerHeight || 800,
+      deltaMode: 0,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window
+    }));
+
+    // 4. Scroll nearest scrollable ancestor (FB Reels often lives in a dialog/container)
+    let scroller = video?.parentElement || container;
+    while (scroller && scroller !== document.body && scroller !== document.documentElement) {
+      if (scroller.scrollHeight > scroller.clientHeight + 20) {
+        const overflowY = window.getComputedStyle(scroller).overflowY;
+        if (overflowY === 'auto' || overflowY === 'scroll') {
+          scroller.scrollBy({ top: window.innerHeight * 0.9, behavior: 'smooth' });
+          return;
+        }
+      }
+      scroller = scroller.parentElement;
+    }
+
     window.scrollBy({
       top: window.innerHeight * 0.9,
       behavior: 'smooth'

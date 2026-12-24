@@ -149,22 +149,20 @@ class InstagramReelsAdapter {
     if (now - this.lastScrollTime < 600) return;
     this.lastScrollTime = now;
 
-    // Method 1: Target Instagram's next reel navigation button or SVG
-    const nextButtons = Array.from(document.querySelectorAll('button, div[role="button"], span[role="button"]'));
+    // Method 1: Only click explicit next-reel controls; loose "down"/"next" matches
+    // Share/Download/dropdown icons and loops clicking them when the reel doesn't advance.
+    const nextReelLabel = /^(next\s+(reel|video)|go\s+to\s+next(\s+(reel|video))?|scroll\s+down)$/i;
+    const nextButtons = document.querySelectorAll('button, div[role="button"], span[role="button"]');
     for (const btn of nextButtons) {
-      const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
-      if (aria.includes('down') || aria.includes('next')) {
-        btn.click();
-        return;
-      }
-      const svg = btn.querySelector('svg');
-      if (svg) {
-        const svgAria = (svg.getAttribute('aria-label') || '').toLowerCase();
-        if (svgAria.includes('down') || svgAria.includes('next')) {
-          btn.click();
-          return;
-        }
-      }
+      if (btn.closest('[role="dialog"], [role="menu"], header')) continue;
+      const aria = (btn.getAttribute('aria-label') || '').trim();
+      const svgAria = !aria ? (btn.querySelector('svg')?.getAttribute('aria-label') || '').trim() : '';
+      const label = aria || svgAria;
+      if (!nextReelLabel.test(label)) continue;
+      const rect = btn.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0 || rect.bottom < 0 || rect.top > window.innerHeight) continue;
+      btn.click();
+      return;
     }
 
     // Method 2: Target the next reel container and scroll it into view
